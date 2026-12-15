@@ -5,10 +5,11 @@
 # This hook never makes an APT run fail.
 set -u
 
-source=${BETTERDOCKER_CACHED_SOURCE:-/var/lib/betterdocker/installer/source}
-library=${BETTERDOCKER_LIBRARY:-/usr/local/lib/betterdocker}
-marker=${BETTERDOCKER_INSTALLED_MARKER:-/usr/share/perl5/PVE/API2/BetterDocker.pm}
-lock=${BETTERDOCKER_INSTALL_LOCK:-/run/lock/betterdocker-install.lock}
+# Fixed paths: APT passes the invoking root environment to this hook.
+source=/var/lib/betterdocker/installer/source
+library=/usr/local/lib/betterdocker
+marker=/usr/share/perl5/PVE/API2/BetterDocker.pm
+lock=/run/lock/betterdocker-install.lock
 
 # Not installed, already uninstalled, or no verified release cached.
 [[ -f $marker && -f $source/start.sh ]] || exit 0

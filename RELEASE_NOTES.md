@@ -5,7 +5,8 @@
 - Support Proxmox VE 9.3 with pve-manager 9.3.1 or newer, alongside PVE 9.2 with pve-manager 9.2.21 or newer.
 - Proxmox VE and Dockers for PVE can be upgraded in either order from 0.20.3 on. The DEB package no longer sets an upper pve-manager version, so a PVE upgrade never makes APT hold PVE back or propose removing the extension.
 - Reapply the integration automatically after Proxmox VE updates on installations made with `install.sh`, through an APT hook, as DEB installations already did through package triggers. Previously, a PVE update left the integration inactive until a manual repair.
-- A PVE update to a version this release does not support no longer fails because of the extension. The integration stays inactive, DCT containers keep running, and a warning asks you not to create VMs or CTs until Dockers for PVE is updated, because DCT IDs are not reserved while inactive.
+- Stop an upgrade to a Proxmox VE version this release does not support while DCTs exist, before APT changes any package. On such a version the integration would be inactive, so DCT IDs would not be reserved and PVE could give a DCT's ID to a new VM or CT. Update Dockers for PVE first, or set `BETTERDOCKER_ALLOW_UNSUPPORTED_PVE=1` to upgrade anyway. Without DCTs, the upgrade continues with a warning.
+- If the integration is inactive anyway, the PVE update no longer fails because of the extension, and a login notice on the node reports it until it is repaired.
 - Nodes still on 0.20.2: update Dockers for PVE to 0.20.3 before upgrading PVE to 9.3, because 0.20.2 does not accept PVE 9.3. If PVE was upgraded first, run the 0.20.3 installer to restore the integration; no reinstall is needed. With the DEB package, decline any proposal to remove `proxmox-betterdockers`, install the 0.20.3 package, then finish the PVE upgrade.
 - Add a PVE 9.3 native-file fixture. Every native integration applies, reapplies and removes cleanly on the 9.3.1 files.
 

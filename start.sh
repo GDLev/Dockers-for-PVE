@@ -109,8 +109,9 @@ case "$ACTION" in
     uninstall)
         command -v python3 >/dev/null || { echo 'Python 3 is required for uninstall.' >&2; exit 1; }
         check_uninstall
-        # Remove the APT hook first so later package runs cannot reapply the integration.
-        rm -f /etc/apt/apt.conf.d/80betterdocker-integration /usr/local/lib/betterdocker/apt-integration.sh
+        # Remove the APT configuration first: it names the hook programs, and later package runs must not reapply the integration.
+        rm -f /etc/apt/apt.conf.d/80betterdocker-integration
+        rm -f /usr/local/lib/betterdocker/apt-guard.py /usr/local/lib/betterdocker/apt-integration.sh /etc/update-motd.d/90-betterdocker
         python3 "$PROJECT_DIR/scripts/installer.py" --registration remove
         cache_and_mark
         stage remove
@@ -371,11 +372,18 @@ python3 "$PROJECT_DIR/scripts/patch.py" apply
 perl -I/usr/share/perl5 -MPVE::API2::Cluster -e 'PVE::API2::BetterDocker::migrate_ids()'
 perl -I/usr/share/perl5 -MPVE::API2::Nodes -e 'PVE::API2::Nodes->validate_method_schemas(1)'
 perl -I/usr/share/perl5 -MPVE::CLI::dct -e 'PVE::CLI::dct->validate_method_schemas(1)'
-# Reapply the integration after Proxmox VE updates replace extended native files.
-# DEB installations use dpkg triggers instead; the hook skips them.
+# APT hooks for Proxmox VE updates, for both installation routes:
+# - the guard refuses an unsupported pve-manager while DCTs exist, before APT changes anything;
+# - the integration hook reapplies replaced native files (DEB installations use dpkg triggers).
+# The login notice reports an inactive integration until it is repaired.
+install -m 0755 "$PROJECT_DIR/scripts/apt-guard.py" /usr/local/lib/betterdocker/apt-guard.py
 install -m 0755 "$PROJECT_DIR/scripts/apt-integration.sh" /usr/local/lib/betterdocker/apt-integration.sh
+install -d -m 0755 /etc/update-motd.d
+install -m 0755 "$PROJECT_DIR/scripts/motd-integration.sh" /etc/update-motd.d/90-betterdocker
 cat > /etc/apt/apt.conf.d/80betterdocker-integration <<'APTHOOK'
-// Dockers for PVE: reapply the PVE integration after Proxmox VE updates.
+// Dockers for PVE: guard and reapply the PVE integration around Proxmox VE updates.
+DPkg::Pre-Install-Pkgs { "/usr/local/lib/betterdocker/apt-guard.py"; };
+DPkg::Tools::Options::/usr/local/lib/betterdocker/apt-guard.py::Version "2";
 DPkg::Post-Invoke { "if [ -x /usr/local/lib/betterdocker/apt-integration.sh ]; then /usr/local/lib/betterdocker/apt-integration.sh || true; fi"; };
 APTHOOK
 chmod 0644 /etc/apt/apt.conf.d/80betterdocker-integration

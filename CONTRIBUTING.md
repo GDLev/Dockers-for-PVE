@@ -134,7 +134,8 @@ Extension files on the PVE node:
 | `/usr/share/perl5/PVE/API2/BetterDocker*`, `/usr/share/perl5/PVE/BetterDocker/` | API and native providers |
 | `/usr/share/pve-manager/js/betterdocker*`, `/usr/share/pve-manager/css/betterdocker.css` | Panel and translations |
 | `/etc/systemd/system/betterdocker-*`, `/etc/apparmor.d/betterdocker` | Host services and rootful container profile |
-| `/etc/apt/apt.conf.d/80betterdocker-integration` | Reapplies the integration after Proxmox VE updates (installations without the DEB package) |
+| `/etc/apt/apt.conf.d/80betterdocker-integration` | Stops an upgrade to an unsupported Proxmox VE version while DCTs exist, and reapplies the integration after Proxmox VE updates (installations without the DEB package) |
+| `/etc/update-motd.d/90-betterdocker` | Login notice while the integration is inactive |
 | `/etc/betterdocker/` | Runtime, administrator policies, and release trust |
 | `/var/lib/betterdocker/installer/`, `/var/backups/betterdocker/` | Private installer logs, cache, and recovery copies |
 

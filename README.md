@@ -35,7 +35,7 @@ Support development on Ko-fi.
 
 ## Requirements
 
-- Fully updated Proxmox VE 9.2 or 9.3 on Debian 13, with pve-manager 9.2.21 or newer (9.2) or 9.3.1 or newer (9.3), and a running PVE kernel of at least 7.0.14-23-pve. Update PVE and reboot before installation. Other PVE releases are not supported. From 0.20.3 on, PVE and Dockers for PVE can be updated in either order; the integration is reapplied automatically after PVE updates. Nodes still on 0.20.2 should update Dockers for PVE before upgrading to PVE 9.3; if PVE was upgraded first, run the 0.20.3 installer to restore the integration.
+- Fully updated Proxmox VE 9.2 or 9.3 on Debian 13, with pve-manager 9.2.21 or newer (9.2) or 9.3.1 or newer (9.3), and a running PVE kernel of at least 7.0.14-23-pve. Update PVE and reboot before installation. Other PVE releases are not supported. From 0.20.3 on, PVE and Dockers for PVE can be updated in either order; the integration is reapplied automatically after PVE updates. An upgrade to a PVE version the installed release does not support stops while DCTs exist; update Dockers for PVE first. Nodes still on 0.20.2 should update Dockers for PVE before upgrading to PVE 9.3; if PVE was upgraded first, run the 0.20.3 installer to restore the integration.
 - Root access to each installation node and internet access for dependencies and images.
 - For a new installation, use a host without existing Docker workloads, preferably without Docker Engine installed.
 - Install Dockers for Proxmox VE on every cluster node before creating DCTs, including nodes that will not run Docker guests. All nodes must reserve the same guest IDs. Install it on a new node before joining a cluster with DCTs, then run Repair after joining to register the node.
