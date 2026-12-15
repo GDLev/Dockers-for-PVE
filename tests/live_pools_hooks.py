@@ -371,7 +371,7 @@ def main():
         assert http('GET', base(third) + '/management', headers=headers)['capabilities']['power']
         power(third, 'shutdown', headers)
         assert phases(third)[-2:] == ['pre-stop', 'post-stop']
-        print('PASS PVE 9.2 node pool permissions and hook phases', flush=True)
+        print('PASS PVE node pool permissions and hook phases', flush=True)
         # Native node Start All uses the same hooks and skips duplicate starts.
         api('set', base(primary) + '/config', onboot=1)
         before = len(phases(primary))

@@ -21,7 +21,7 @@ main() {
     project_dir=$(mktemp -d /tmp/betterdocker-install.XXXXXXXX)
     # Expand the path now: the local variable is gone when the EXIT trap runs.
     trap "rm -rf -- '$project_dir'" EXIT
-    local release_version=0.20.2
+    local release_version=0.20.3
     local archive_name="betterdockers-$release_version.tar.gz"
     local release_url="https://github.com/GDLev/Dockers-for-PVE/releases/download/v$release_version"
     local trusted_key=/etc/betterdocker/release-key.pem

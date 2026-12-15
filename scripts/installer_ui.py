@@ -38,7 +38,7 @@ MESSAGES = {
     'fresh': 'not configured',
     'pending': 'reload pending',
     'unavailable': 'unavailable',
-    'unsupported': 'Requires fully updated PVE 9.2, pve-manager >= 9.2.21.',
+    'unsupported': 'Requires fully updated PVE 9.2 or 9.3, pve-manager >= 9.2.21 or >= 9.3.1.',
     'runtime': 'Runtime for new installations',
     'targets': 'Choose target nodes',
     'summary': 'Summary',

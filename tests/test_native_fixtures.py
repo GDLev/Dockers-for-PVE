@@ -14,7 +14,7 @@ spec.loader.exec_module(patcher)
 
 class NativeFixtureTests(unittest.TestCase):
     def test_supported_pve_sources(self):
-        for release in ('9.1', '9.2'):
+        for release in ('9.1', '9.2', '9.3'):
             with self.subTest(release=release):
                 folder = ROOT / 'tests/fixtures/native'
                 path = folder / ('pve-' + release + '.tar.gz')
