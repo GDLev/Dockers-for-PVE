@@ -109,6 +109,8 @@ case "$ACTION" in
     uninstall)
         command -v python3 >/dev/null || { echo 'Python 3 is required for uninstall.' >&2; exit 1; }
         check_uninstall
+        # Remove the APT hook first so later package runs cannot reapply the integration.
+        rm -f /etc/apt/apt.conf.d/80betterdocker-integration /usr/local/lib/betterdocker/apt-integration.sh
         python3 "$PROJECT_DIR/scripts/installer.py" --registration remove
         cache_and_mark
         stage remove
@@ -369,6 +371,14 @@ python3 "$PROJECT_DIR/scripts/patch.py" apply
 perl -I/usr/share/perl5 -MPVE::API2::Cluster -e 'PVE::API2::BetterDocker::migrate_ids()'
 perl -I/usr/share/perl5 -MPVE::API2::Nodes -e 'PVE::API2::Nodes->validate_method_schemas(1)'
 perl -I/usr/share/perl5 -MPVE::CLI::dct -e 'PVE::CLI::dct->validate_method_schemas(1)'
+# Reapply the integration after Proxmox VE updates replace extended native files.
+# DEB installations use dpkg triggers instead; the hook skips them.
+install -m 0755 "$PROJECT_DIR/scripts/apt-integration.sh" /usr/local/lib/betterdocker/apt-integration.sh
+cat > /etc/apt/apt.conf.d/80betterdocker-integration <<'APTHOOK'
+// Dockers for PVE: reapply the PVE integration after Proxmox VE updates.
+DPkg::Post-Invoke { "if [ -x /usr/local/lib/betterdocker/apt-integration.sh ]; then /usr/local/lib/betterdocker/apt-integration.sh || true; fi"; };
+APTHOOK
+chmod 0644 /etc/apt/apt.conf.d/80betterdocker-integration
 finish_services
 systemctl is-active --quiet pvedaemon pveproxy
 NODE=$(hostname -s)
