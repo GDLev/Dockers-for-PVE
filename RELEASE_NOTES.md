@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.20.3 (prerelease)
+
+- Support Proxmox VE 9.3 with pve-manager 9.3.1 or newer, alongside PVE 9.2 with pve-manager 9.2.21 or newer. The package now accepts pve-manager below 9.4, so upgrading a 9.2 node to 9.3 no longer conflicts with the extension.
+- Add a PVE 9.3 native-file fixture. Every native integration applies, reapplies and removes cleanly on the 9.3.1 files.
+
 ## 0.20.2 (prerelease)
 
 - Configure the pinned release signing key automatically on first installation. The README installation command now works without a separate trust-setup step.

@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="RELEASE_NOTES.md"><img src="https://img.shields.io/badge/version-0.20.2-blue?style=flat-square" alt="Version 0.20.2" /></a>
-  <a href="#requirements"><img src="https://img.shields.io/badge/Proxmox_VE-9.2-E57000?style=flat-square&amp;logo=proxmox&amp;logoColor=white" alt="Proxmox VE 9.2" /></a>
+  <a href="RELEASE_NOTES.md"><img src="https://img.shields.io/badge/version-0.20.3-blue?style=flat-square" alt="Version 0.20.3" /></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/Proxmox_VE-9.2_%7C_9.3-E57000?style=flat-square&amp;logo=proxmox&amp;logoColor=white" alt="Proxmox VE 9.2 and 9.3" /></a>
 </p>
 
 ## About
@@ -14,7 +14,7 @@ Dockers for Proxmox VE brings Docker projects into the Proxmox VE web interface 
 https://github.com/user-attachments/assets/1f02579a-1869-4d2a-940b-fa072882657b
 
 > [!WARNING]
-> Version 0.20.2 is a prerelease intended for small, non-critical installations. It is not recommended for commercial or complex deployments. Independent security review has not been completed.
+> Version 0.20.3 is a prerelease intended for small, non-critical installations. It is not recommended for commercial or complex deployments. Independent security review has not been completed.
 
 ## Support
 
@@ -35,14 +35,14 @@ Support development on Ko-fi.
 
 ## Requirements
 
-- Fully updated Proxmox VE 9.2 on Debian 13, with pve-manager 9.2.21 or newer and a running PVE kernel of at least 7.0.14-23-pve. Update PVE and reboot before installation. Other PVE releases are not supported.
+- Fully updated Proxmox VE 9.2 or 9.3 on Debian 13, with pve-manager 9.2.21 or newer (9.2) or 9.3.1 or newer (9.3), and a running PVE kernel of at least 7.0.14-23-pve. Update PVE and reboot before installation. Other PVE releases are not supported.
 - Root access to each installation node and internet access for dependencies and images.
 - For a new installation, use a host without existing Docker workloads, preferably without Docker Engine installed.
 - Install Dockers for Proxmox VE on every cluster node before creating DCTs, including nodes that will not run Docker guests. All nodes must reserve the same guest IDs. Install it on a new node before joining a cluster with DCTs, then run Repair after joining to register the node.
 - A Linux bridge and available addresses for the DCT endpoints.
 - For rootless mode, the `10.240.0.0/16` and `169.254.240.0/30` ranges must not overlap your host's network routes.
 
-Tested with PVE 9.2.21 and kernel 7.0.14-24-pve. PBS backup/restore uses native PVE storage and was checked with PBS 4.2.0-1. Other combinations have not been verified.
+Tested with PVE 9.2.21 and kernel 7.0.14-24-pve. The native integrations were also checked against the PVE 9.3.1 package files. PBS backup/restore uses native PVE storage and was checked with PBS 4.2.0-1. Other combinations have not been verified.
 
 Choose the runtime when installing. Updates and repair preserve the node's mode.
 
@@ -65,7 +65,7 @@ PVE still manages networking, storage, and permissions as root in both modes. Ro
 Run as root on your PVE node:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/GDLev/Dockers-for-PVE/v0.20.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/GDLev/Dockers-for-PVE/v0.20.3/install.sh | bash
 ```
 
 The installer sets up its release signing key on first use and verifies the signed downloads. Existing trust files are checked and preserved. The initial command trusts GitHub HTTPS; for independent key verification and offline installation, see [release verification](SECURITY.md#verify-a-release).
@@ -77,7 +77,7 @@ Refresh PVE with Ctrl+Shift+R. Dockers for Proxmox VE is now ready to use.
 For unattended installation, run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/GDLev/Dockers-for-PVE/v0.20.2/install.sh | bash -s -- install --runtime=rootless --yes
+curl -fsSL https://raw.githubusercontent.com/GDLev/Dockers-for-PVE/v0.20.3/install.sh | bash -s -- install --runtime=rootless --yes
 ```
 
 Add `--nodes=pve1,pve2` to select all cluster nodes on first installation, or `--no-restart` to defer service reload. Later updates and repairs can target individual installed nodes. For DEB installation, see [package installation](CONTRIBUTING.md#build-and-sign).
