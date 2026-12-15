@@ -34,6 +34,9 @@ Recommends: docker-ce-rootless-extras
 Description: Native Proxmox VE interface for host Docker Compose projects
 CONTROL
 sed -i "s/^Version: .*/Version: $RELEASE_VERSION/" "$BUILD_DIR/DEBIAN/control"
+# The pve-manager range above is intentionally broader than the installer
+# check: Debian dependencies cannot express a minimum per PVE series, so the
+# per-series minimums live in scripts/dctlib/requirements.py (PVE_MINIMUMS).
 cat > "$BUILD_DIR/DEBIAN/triggers" <<'TRIGGERS'
 interest-noawait /usr/share/pve-manager
 interest-noawait /usr/share/perl5/PVE/API2/Nodes.pm

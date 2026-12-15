@@ -2,7 +2,8 @@
 
 ## 0.20.3 (prerelease)
 
-- Support Proxmox VE 9.3 with pve-manager 9.3.1 or newer, alongside PVE 9.2 with pve-manager 9.2.21 or newer. The package now accepts pve-manager below 9.4, so upgrading a 9.2 node to 9.3 no longer conflicts with the extension.
+- Support Proxmox VE 9.3 with pve-manager 9.3.1 or newer, alongside PVE 9.2 with pve-manager 9.2.21 or newer. The package now accepts pve-manager below 9.4, so a node running 0.20.3 can upgrade from PVE 9.2 to 9.3.
+- Upgrade order for existing nodes: install 0.20.3 on every node while still on PVE 9.2, then upgrade PVE to 9.3. Version 0.20.2 does not accept PVE 9.3. If a PVE upgrade proposes removing `proxmox-betterdockers`, decline it: removal uninstalls the extension.
 - Add a PVE 9.3 native-file fixture. Every native integration applies, reapplies and removes cleanly on the 9.3.1 files.
 
 ## 0.20.2 (prerelease)
