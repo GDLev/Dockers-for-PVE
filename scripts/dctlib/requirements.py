@@ -7,7 +7,9 @@ import subprocess
 import sys
 
 
-PVE_MINIMUM = (9, 2, 21)
+# Minimum pve-manager release for each verified PVE series. Later series stay
+# unsupported until their native files pass the patch fixtures.
+PVE_MINIMUMS = {(9, 2): (9, 2, 21), (9, 3): (9, 3, 1)}
 KERNEL_MINIMUM = (7, 0, 14, 23)
 DOCKER_MINIMUM = (29, 9, 1)
 CONTAINERD_MINIMUM = (2, 4, 2)
@@ -21,14 +23,15 @@ def stable_version(value):
 def supported_pve(value):
     match = re.match(r'^pve-manager/(\d+)\.(\d+)\.(\d+)(?:/|$)', value)
     version = tuple(map(int, match.groups())) if match else ()
-    return version[:2] == (9, 2) and version >= PVE_MINIMUM
+    minimum = PVE_MINIMUMS.get(version[:2])
+    return minimum is not None and version >= minimum
 
 
 def require_host(version, kernel):
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-(\d+)-pve', kernel)
     running = tuple(map(int, match.groups())) if match else ()
     if not supported_pve(version) or running < KERNEL_MINIMUM:
-        raise ValueError('Fully updated PVE 9.2 is required: pve-manager >= 9.2.21 and running PVE kernel >= 7.0.14-23-pve. Update PVE and reboot before installation or repair.')
+        raise ValueError('Fully updated PVE 9.2 or 9.3 is required: pve-manager >= 9.2.21 or >= 9.3.1, and running PVE kernel >= 7.0.14-23-pve. Update PVE and reboot before installation or repair.')
 
 
 def require_runtime(engine, containerd):

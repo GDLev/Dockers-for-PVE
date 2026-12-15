@@ -29,11 +29,16 @@ Package: proxmox-betterdockers
 Version: @VERSION@
 Architecture: all
 Maintainer: BetterDockers contributors
-Depends: pve-manager (>= 9.2.21), pve-manager (<< 9.3), python3, python3-yaml, openssl, apparmor, e2fsprogs, util-linux, rsync, coreutils, nftables, iptables, curl, iputils-arping, isc-dhcp-client, ndisc6, pve-xtermjs, docker-ce (>= 5:29.9.1) | docker.io (>= 29.9.1), containerd.io (>= 2.4.2) | containerd (>= 2.4.2), docker-compose-plugin (>= 5.6.0) | docker-compose-v2 (>= 5.6.0), uidmap, dbus-user-session, docker-ce-rootless-extras | rootlesskit, debconf
+Depends: pve-manager (>= 9.2.21), python3, python3-yaml, openssl, apparmor, e2fsprogs, util-linux, rsync, coreutils, nftables, iptables, curl, iputils-arping, isc-dhcp-client, ndisc6, pve-xtermjs, docker-ce (>= 5:29.9.1) | docker.io (>= 29.9.1), containerd.io (>= 2.4.2) | containerd (>= 2.4.2), docker-compose-plugin (>= 5.6.0) | docker-compose-v2 (>= 5.6.0), uidmap, dbus-user-session, docker-ce-rootless-extras | rootlesskit, debconf
 Recommends: docker-ce-rootless-extras
 Description: Native Proxmox VE interface for host Docker Compose projects
 CONTROL
 sed -i "s/^Version: .*/Version: $RELEASE_VERSION/" "$BUILD_DIR/DEBIAN/control"
+# pve-manager has no upper bound on purpose. An upper bound makes APT hold
+# PVE back or propose removing this package, and removal uninstalls the
+# extension. Supported PVE series and their minimums are enforced by
+# scripts/dctlib/requirements.py (PVE_MINIMUMS), which Debian dependencies
+# cannot express; patch.py refuses native files it does not recognise.
 cat > "$BUILD_DIR/DEBIAN/triggers" <<'TRIGGERS'
 interest-noawait /usr/share/pve-manager
 interest-noawait /usr/share/perl5/PVE/API2/Nodes.pm
@@ -93,7 +98,14 @@ case "$1" in
             db_get proxmox-betterdockers/runtime
             bash /opt/betterdocker/start.sh repair --runtime="$RET"
         fi ;;
-    triggered) BETTERDOCKER_PACKAGE_CONFIGURE=1 bash /opt/betterdocker/start.sh repair ;;
+    triggered)
+        # A Proxmox VE update replaced native files. Reapply the integration,
+        # but never fail the PVE update because of this extension.
+        if ! python3 /opt/betterdocker/scripts/dctlib/requirements.py host >/dev/null 2>&1; then
+            echo 'WARNING: Dockers for PVE does not support this Proxmox VE version yet. Its PVE integration stays inactive and DCT containers keep running. DCT IDs are not reserved while inactive: do not create VMs or CTs until Dockers for PVE is updated and repaired.' >&2
+        elif ! BETTERDOCKER_PACKAGE_CONFIGURE=1 bash /opt/betterdocker/start.sh repair; then
+            echo 'WARNING: Reapplying Dockers for PVE after the Proxmox VE update failed. Run: bash /opt/betterdocker/start.sh repair' >&2
+        fi ;;
 esac
 POSTINST
 cat > "$BUILD_DIR/DEBIAN/templates" <<'TEMPLATES'

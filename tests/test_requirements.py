@@ -10,10 +10,13 @@ import installer
 
 class RequirementsTests(unittest.TestCase):
     def test_host_baseline_and_series(self):
-        for version, kernel in [('9.2.21', '7.0.14-23-pve'), ('9.2.22', '7.0.15-1-pve')]:
+        for version, kernel in [('9.2.21', '7.0.14-23-pve'), ('9.2.22', '7.0.15-1-pve'),
+                                ('9.3.1', '7.0.14-23-pve'), ('9.3.2', '7.3.8-1-pve')]:
             policy.require_host('pve-manager/' + version + '/fixture', kernel)
         for version, kernel in [('9.1.99', '7.0.14-23-pve'), ('9.2.20', '7.0.14-23-pve'),
-                                ('9.3.0', '7.0.14-23-pve'), ('9.2.21', '7.0.14-22-pve'),
+                                ('9.3.0', '7.0.14-23-pve'), ('9.4.0', '7.3.8-1-pve'),
+                                ('10.0.0', '7.3.8-1-pve'), ('9.3.1', '7.0.14-22-pve'),
+                                ('9.2.21', '7.0.14-22-pve'),
                                 ('9.2.21', '6.17.13-21-pve'), ('9.2.21', '7.0.14-custom')]:
             with self.subTest(version=version, kernel=kernel), self.assertRaisesRegex(ValueError, 'Update PVE and reboot'):
                 policy.require_host('pve-manager/' + version + '/fixture', kernel)
@@ -25,6 +28,10 @@ class RequirementsTests(unittest.TestCase):
         self.assertFalse(installer.supported(node, 'install'))
         node['version'] = 'pve-manager/9.2.21/fixture'
         self.assertTrue(installer.supported(node, 'install'))
+        node['version'] = 'pve-manager/9.3.1/fixture'
+        self.assertTrue(installer.supported(node, 'install'))
+        node['version'] = 'pve-manager/9.4.0/fixture'
+        self.assertFalse(installer.supported(node, 'install'))
 
     def test_runtime_minima_and_unverified_series(self):
         for engine, containerd in [('29.9.1', 'v2.4.2'), ('29.10.0', '2.4.3+vendor')]:

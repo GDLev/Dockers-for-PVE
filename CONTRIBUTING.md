@@ -65,7 +65,7 @@ Live tests require an explicit private configuration. On the disposable test nod
   "addresses": "192.0.2.0/24",
   "backup_storage": "backup",
   "source": "/root/Dockers-for-PVE",
-  "package": "/root/proxmox-betterdockers_0.20.2_all.deb"
+  "package": "/root/proxmox-betterdockers_0.20.3_all.deb"
 }
 ```
 
@@ -100,8 +100,8 @@ The release public key is in `packaging/release-key.pem`. The installer does not
 Install a signed DEB through the verified release helper:
 
 ```bash
-python3 scripts/release.py deb proxmox-betterdockers_0.20.2_all.deb \
-    --manifest RELEASE.json --signature RELEASE.sig --version 0.20.2
+python3 scripts/release.py deb proxmox-betterdockers_0.20.3_all.deb \
+    --manifest RELEASE.json --signature RELEASE.sig --version 0.20.3
 ```
 
 The signer also writes `SHA256SUMS`. Keep the accepted CI artifact unchanged. `packaging/verify-release.py <signed-assets> --build <downloaded-ci-artifact>` verifies the signature, reviewed source, public key, checksums and original build bytes.
@@ -134,6 +134,8 @@ Extension files on the PVE node:
 | `/usr/share/perl5/PVE/API2/BetterDocker*`, `/usr/share/perl5/PVE/BetterDocker/` | API and native providers |
 | `/usr/share/pve-manager/js/betterdocker*`, `/usr/share/pve-manager/css/betterdocker.css` | Panel and translations |
 | `/etc/systemd/system/betterdocker-*`, `/etc/apparmor.d/betterdocker` | Host services and rootful container profile |
+| `/etc/apt/apt.conf.d/80betterdocker-integration` | Stops an upgrade to an unsupported Proxmox VE version while DCTs exist, and reapplies the integration after Proxmox VE updates (installations without the DEB package) |
+| `/etc/update-motd.d/90-betterdocker` | Login notice while the integration is inactive |
 | `/etc/betterdocker/` | Runtime, administrator policies, and release trust |
 | `/var/lib/betterdocker/installer/`, `/var/backups/betterdocker/` | Private installer logs, cache, and recovery copies |
 
