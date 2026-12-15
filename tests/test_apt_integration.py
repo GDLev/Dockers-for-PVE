@@ -97,12 +97,13 @@ class AptGuardTests(unittest.TestCase):
     def protocol(self, *packages):
         return ['VERSION 2', 'APT::Architecture=amd64', 'DPkg::Pre-Install-Pkgs::=/usr/local/lib/betterdocker/apt-guard.py', '', *packages]
 
-    def run_guard(self, lines, *, dcts, override=False):
+    def run_guard(self, lines, *, dcts, override=False, mounted=True):
         def check_uninstall():
             if dcts:
                 raise ValueError('DCTs exist')
         env = {'BETTERDOCKER_ALLOW_UNSUPPORTED_PVE': '1'} if override else {}
         with mock.patch('sys.stdin') as stdin, mock.patch('dctlib.integration.check_uninstall', check_uninstall), \
+                mock.patch.object(guard.os.path, 'ismount', lambda path: mounted and path == '/etc/pve'), \
                 mock.patch.dict(os.environ, env, clear=False), mock.patch('sys.stderr') as stderr:
             if not override:
                 os.environ.pop('BETTERDOCKER_ALLOW_UNSUPPORTED_PVE', None)
@@ -129,6 +130,17 @@ class AptGuardTests(unittest.TestCase):
         self.assertIn('stopped before any package changed', error)
         code, error = self.run_guard(self.protocol('pve-manager 9.3.1 < 9.3.0 pve-manager_9.3.0_amd64.deb'), dcts=True)
         self.assertEqual(code, 1)
+
+    def test_refuses_when_cluster_filesystem_is_not_mounted(self):
+        lines = self.protocol('pve-manager 9.3.1 < 9.4.0 pve-manager_9.4.0_amd64.deb')
+        code, error = self.run_guard(lines, dcts=False, mounted=False)
+        self.assertEqual(code, 1)
+        self.assertIn('/etc/pve is not mounted', error)
+        self.assertNotIn('No DCTs exist', error)
+        code, error = self.run_guard(lines, dcts=False, mounted=False, override=True)
+        self.assertEqual(code, 0)
+        self.assertIn('/etc/pve is not mounted', error)
+        self.assertEqual(self.run_guard(self.protocol('pve-manager 9.2.41 < 9.3.1 x.deb'), dcts=True, mounted=False), (0, ''))
 
     def test_warns_without_dcts_or_with_override(self):
         lines = self.protocol('pve-manager 9.3.1 < 9.4.0 pve-manager_9.4.0_amd64.deb')
@@ -158,15 +170,20 @@ class MotdNoticeTests(unittest.TestCase):
         patch.write_text('')
         patch.chmod(0o755)
         (folder / 'notice.sh').write_text(source.replace('/usr/local/lib/betterdocker/patch.py', str(patch)))
-        for current in (True, False):
-            bin_dir = folder / f'bin-{current}'
+        for current, deb, repair in ((True, False, None), (False, False, '/var/lib/betterdocker/installer/source/start.sh'),
+                                     (False, True, '/opt/betterdocker/start.sh')):
+            bin_dir = folder / f'bin-{current}-{deb}'
             bin_dir.mkdir()
-            (bin_dir / 'python3').write_text(f'#!/bin/sh\nexit {0 if current else 1}\n')
-            (bin_dir / 'python3').chmod(0o755)
+            for name, body in (('python3', f'exit {0 if current else 1}'),
+                               ('dpkg-query', 'printf ' + ('installed' if deb else 'not-installed'))):
+                (bin_dir / name).write_text('#!/bin/sh\n' + body + '\n')
+                (bin_dir / name).chmod(0o755)
             result = subprocess.run(['sh', str(folder / 'notice.sh')], capture_output=True, text=True,
                                     env=dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH']))
             self.assertEqual(result.returncode, 0)
             self.assertEqual('integration is inactive' in result.stdout, not current)
+            if repair:
+                self.assertIn('run: bash ' + repair + ' repair', result.stdout)
 
 
 class InstallationWiringTests(unittest.TestCase):
