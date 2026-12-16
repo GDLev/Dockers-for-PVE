@@ -114,7 +114,7 @@ Ext.define('PVE.betterdocker.CreateWizard', {
                     readOnly: Boolean(me.projectId), emptyText: '192.0.2.50/24' }),
                 { xtype: 'displayfield', itemId: 'inheritedGateway', fieldLabel: translate('Gateway (IPv4)'), value: translate('Inherited from host routing') },
                 field('gw', 'Gateway (IPv4)', primary.gw || '', { vtype: 'IPAddress', hidden: true, disabled: true,
-                    readOnly: Boolean(me.projectId), emptyText: translate('None, own subnet only') }),
+                    readOnly: Boolean(me.projectId), emptyText: translate('Use host routes') }),
             ],
             advancedColumn1: [field('mtu', 'MTU', defaults.mtu || '', { xtype: 'numberfield', readOnly: Boolean(me.projectId),
                 minValue: 576, maxValue: 9216, allowDecimals: false, emptyText: translate('Same as bridge') })],
@@ -139,7 +139,7 @@ Ext.define('PVE.betterdocker.CreateWizard', {
                     ['MTU', values.mtu || translate('Same as bridge')],
                     ['Firewall', Proxmox.Utils.format_boolean(Number(values.firewall) === 1)],
                 ];
-                if (tag && values.ipv4mode === 'static') { data.push(['Gateway (IPv4)', values.gw || this.up('window').down('[name=gw]').getValue() || translate('None')]); }
+                if (tag && values.ipv4mode === 'static') { data.push(['Gateway (IPv4)', values.gw || translate('Use host routes')]); }
                 if (values.pool) { data.push(['Resource Pool', values.pool]); }
                 if (!me.projectId) { data.push(...creationResourceReview(me)); }
                 if (values.mode === 'image') { data.push(['Image', values.image], ['Published ports', values.ports || translate('None')]); }

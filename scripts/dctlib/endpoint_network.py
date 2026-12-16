@@ -138,7 +138,7 @@ def routing(info, remove=False):
         rules = json.loads(w.capture(['ip', '-' + str(version), '-j', 'rule', 'show']))
         for rule in rules:
             if str(rule.get('table')) == table:
-                w.run(['ip', '-' + str(version), 'rule', 'del', 'priority', str(rule['priority'])])
+                w.run(['ip', '-' + str(version), 'rule', 'del', 'priority', str(rule['priority']), 'table', table])
         w.run(['ip', '-' + str(version), 'route', 'flush', 'table', table], check=False, capture_output=True)
         if remove or not info.get(key) or not info.get(gateway):
             continue

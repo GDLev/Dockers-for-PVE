@@ -125,6 +125,15 @@ class NetworkTests(unittest.TestCase):
             endpoint_network.remove(second)
             self.assertEqual([call.args[0][-1] for call in run.call_args_list], [a['interface'], b['interface'], parent])
 
+    def test_removal_scopes_shared_rule_priorities_to_the_endpoint_table(self):
+        rules = [{'priority': priority, 'table': table} for priority in (10000, 10001) for table in (100000, 100001)]
+        with patch.object(endpoint_network, 'route_table', return_value=100001), \
+             patch.object(worker, 'capture', side_effect=[json.dumps(rules), '[]']), patch.object(worker, 'run') as run:
+            endpoint_network.routing(self.vlan_endpoint(), remove=True)
+        self.assertEqual([call.args[0] for call in run.call_args_list if 'rule' in call.args[0]], [
+            ['ip', '-4', 'rule', 'del', 'priority', '10000', 'table', '100001'],
+            ['ip', '-4', 'rule', 'del', 'priority', '10001', 'table', '100001']])
+
     def test_vlan_endpoint_creates_a_device_when_the_host_has_none(self):
         other = {'ifname': 'vlan30', 'link': 'vmbr0', 'ifalias': None,
                  'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 30}}}
