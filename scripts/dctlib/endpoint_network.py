@@ -1,5 +1,6 @@
 """Host links, leases and transactions for published DCT interfaces."""
 from .secure_io import read_json, read_text
+import hashlib
 import ipaddress
 import json
 import os
@@ -56,26 +57,39 @@ def preflight(data, identifier=None):
             raise ValueError('MAC address belongs to another DCT')
 
 
+def vlan_identity(info):
+    alias = f"betterdocker:vlan:{info['bridge']}:{info['tag']}"
+    return 'bdv' + hashlib.sha256(alias.encode()).hexdigest()[:12], alias
+
+
+def matches_vlan(link, info):
+    details = link.get('linkinfo', {})
+    data = details.get('info_data', {})
+    return (link.get('link') == info['bridge'] and details.get('info_kind') == 'vlan' and
+            data.get('id') == info['tag'] and data.get('protocol', '').lower() == '802.1q')
+
+
 def ensure_link(info):
     from . import projects as w
     links = json.loads(w.capture(['ip', '-j', '-d', 'link', 'show']))
     parent = info['bridge']
     if info.get('tag'):
-        parent = info['interface'][:11] + 'v' + info['net'][3:]
-        existing = next((link for link in links if link['ifname'] == parent), None)
-        if existing and (existing.get('ifalias') != info['owner'] or existing.get('linkinfo', {}).get('info_data', {}).get('id') != info['tag'] or existing.get('link') != info['bridge']):
-            raise ValueError('VLAN device ownership changed')
-        # The kernel allows one 802.1Q device per parent and VLAN ID, so reuse one the host already has
-        shared = None if existing else next((link for link in links if link.get('link') == info['bridge'] and
-            link.get('linkinfo', {}).get('info_kind') == 'vlan' and
-            link['linkinfo'].get('info_data', {}).get('id') == info['tag'] and
-            link['linkinfo'].get('info_data', {}).get('protocol', '802.1q').lower() == '802.1q'), None)
-        if shared:
-            parent = shared['ifname']
+        # Linux permits only one 802.1Q device per bridge/tag. Its lifetime is
+        # independent of the first guest, which can move to another VLAN.
+        name, alias = vlan_identity(info)
+        vlan = next((link for link in links if matches_vlan(link, info)), None)
+        if vlan:
+            parent = vlan['ifname']
+            owner = vlan.get('ifalias') or ''
+            if owner.startswith('betterdocker:'):
+                legacy = info['interface'][:11] + 'v' + info['net'][3:]
+                if (parent, owner) not in ((name, alias), (legacy, info['owner'])):
+                    raise ValueError('VLAN device belongs to another endpoint')
+                w.run(['ip', 'link', 'set', 'dev', parent, 'up'])
         else:
-            if not existing:
-                w.run(['ip', 'link', 'add', 'link', info['bridge'], 'name', parent, 'type', 'vlan', 'id', str(info['tag'])])
-                w.run(['ip', 'link', 'set', 'dev', parent, 'alias', info['owner']])
+            parent = name
+            w.run(['ip', 'link', 'add', 'link', info['bridge'], 'name', parent, 'type', 'vlan', 'id', str(info['tag'])])
+            w.run(['ip', 'link', 'set', 'dev', parent, 'alias', alias])
             w.run(['ip', 'link', 'set', 'dev', parent, 'up'])
     existing = next((link for link in links if link['ifname'] == info['interface']), None)
     aliases = (info['owner'], 'betterdocker:' + info['id']) if info['net'] == 'net0' else (info['owner'],)
@@ -245,10 +259,16 @@ def remove(info):
             ensure(endpoint, remove=True)
         links = json.loads(w.capture(['ip', '-j', '-d', 'link', 'show']))
         aliases = (endpoint['owner'], 'betterdocker:' + info['id'])
-        # Delete the child before its VLAN parent, which would remove it implicitly.
-        for link in sorted(links, key=lambda row: row.get('linkinfo', {}).get('info_kind') == 'vlan'):
-            if link['ifname'] == endpoint['interface'] and link.get('ifalias') in aliases or link.get('ifalias') == endpoint['owner'] and link.get('linkinfo', {}).get('info_kind') == 'vlan':
-                w.run(['ip', 'link', 'del', 'dev', link['ifname']])
+        child = next((link for link in links if link['ifname'] == endpoint['interface'] and link.get('ifalias') in aliases), None)
+        if child:
+            w.run(['ip', 'link', 'del', 'dev', child['ifname']])
+        if endpoint.get('tag'):
+            # Under the node lock, remaining kernel links are the reference count.
+            vlan = next((link for link in links if matches_vlan(link, endpoint)), None)
+            if vlan and (vlan.get('ifalias') == endpoint['owner'] or
+                         (vlan['ifname'], vlan.get('ifalias')) == vlan_identity(endpoint)):
+                if not any(link is not child and link.get('link') == vlan['ifname'] for link in links):
+                    w.run(['ip', 'link', 'del', 'dev', vlan['ifname']])
 
 
 def candidate(identifier, info, values):

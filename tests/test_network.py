@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from test_worker import worker, BASE
+from dctlib import endpoint_network, endpoints
 
 IDENTIFIER = 'a' * 32
 INFO = dict(BASE, id=IDENTIFIER, node='pve', interface='bdaaaaaaaaaaaa', hwaddr='02:aa:aa:aa:aa:aa',
@@ -53,10 +54,21 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(data['interfaces']['net0']['bridge'], BASE['bridge'])
         self.assertEqual(data['cidr'], '192.0.2.50/24')
         self.assertNotIn('interfaces', worker.validate(dict(BASE, address='192.0.2.50/24', tag=0)))
+
+    def test_wizard_vlan_modes_and_explicit_interfaces(self):
+        for mode, tag in [('dhcp', 1), ('none', 4094)]:
+            data = worker.validate(dict(BASE, ipv4mode=mode, address='', tag=tag))
+            primary = data['interfaces']['net0']
+            self.assertEqual((primary['tag'], primary['ipv4mode'], primary['gw']), (tag, mode, ''))
+            for extra in ({'tag': 0}, {'tag': tag}, {'gw': ''}):
+                with self.assertRaisesRegex(ValueError, 'network editor'):
+                    worker.validate(dict(data, **extra))
+
     def test_wizard_gateway_goes_to_net0_for_a_tagged_static_address(self):
         data = worker.validate(dict(BASE, address='192.0.2.50/24', tag=20, gw='192.0.2.1'))
-        self.assertNotIn('gw', {key for key in data if key != 'interfaces'})
+        self.assertNotIn('gw', data)
         self.assertEqual(data['interfaces']['net0']['gw'], '192.0.2.1')
+
     def test_wizard_gateway_is_rejected_without_a_tag_or_a_matching_subnet(self):
         static = dict(BASE, address='192.0.2.50/24')
         dhcp = dict(BASE, ipv4mode='dhcp', address='', cidr='')
@@ -64,10 +76,12 @@ class NetworkTests(unittest.TestCase):
                         dict(dhcp, tag=20, gw='192.0.2.1')):
             with self.assertRaises(ValueError):
                 worker.validate(request)
+
     def test_wizard_vlan_tag_is_range_checked(self):
         for tag in (4095, -1, '20', True, 1.5):
             with self.assertRaises(ValueError):
                 worker.validate(dict(BASE, address='192.0.2.50/24', tag=tag))
+
     def test_macvlan_has_own_mac_and_does_not_reconfigure_bridge(self):
         with patch.object(worker, 'capture', return_value='[]'), patch.object(worker, 'run') as run:
             worker.ensure_link(INFO)
@@ -80,27 +94,45 @@ class NetworkTests(unittest.TestCase):
 
     def vlan_endpoint(self):
         return dict(INFO, net='net0', owner='betterdocker:' + IDENTIFIER + ':net0', tag=20)
+
     def test_vlan_endpoint_reuses_the_hosts_device_for_the_same_bridge_and_id(self):
         host = {'ifname': 'vlan20', 'link': 'vmbr0', 'ifalias': None,
                 'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 20}}}
-        from dctlib import endpoint_network
         with patch.object(worker, 'capture', return_value=json.dumps([host])), patch.object(worker, 'run') as run:
             parent = endpoint_network.ensure_link(self.vlan_endpoint())
         calls = [call.args[0] for call in run.call_args_list]
         self.assertEqual(parent, 'vlan20')
         self.assertEqual([args for args in calls if 'vlan20' in args], [
             ['ip', 'link', 'add', 'link', 'vlan20', 'name', INFO['interface'], 'address', INFO['hwaddr'], 'type', 'macvlan', 'mode', 'bridge']])
-        self.assertIn(['ip', 'link', 'add', 'link', 'vlan20', 'name', INFO['interface'],
-                       'address', INFO['hwaddr'], 'type', 'macvlan', 'mode', 'bridge'], calls)
-    def test_vlan_endpoint_creates_its_own_device_when_the_host_has_none(self):
+
+    def test_vlan_parent_survives_until_the_last_endpoint_is_removed(self):
+        first, second = [dict(id=key * 32, interfaces={'net0': dict(bridge='vmbr0', tag=20, ipv4mode='none')})
+                         for key in ('a', 'b')]
+        a, b = [endpoints.resolved(guest)['net0'] for guest in (first, second)]
+        with patch.object(worker, 'capture', return_value='[]'), patch.object(worker, 'run') as run:
+            parent = endpoint_network.ensure_link(a)
+        alias = next(call.args[0][-1] for call in run.call_args_list if call.args[0][3:6] == ['dev', parent, 'alias'])
+        vlan = {'ifname': parent, 'ifalias': alias, 'link': 'vmbr0',
+                'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 20}}}
+        children = [{'ifname': e['interface'], 'ifalias': e['owner'], 'link': parent} for e in (a, b)]
+        with patch.object(worker, 'capture', return_value=json.dumps([vlan, children[0]])), patch.object(worker, 'run'):
+            self.assertEqual(endpoint_network.ensure_link(b), parent)
+        with patch.object(endpoint_network, 'routing'), patch.object(worker, 'capture') as capture, patch.object(worker, 'run') as run:
+            capture.return_value = json.dumps([vlan, *children])
+            endpoint_network.remove(first)
+            run.assert_called_once_with(['ip', 'link', 'del', 'dev', a['interface']])
+            capture.return_value = json.dumps([vlan, children[1]])
+            endpoint_network.remove(second)
+            self.assertEqual([call.args[0][-1] for call in run.call_args_list], [a['interface'], b['interface'], parent])
+
+    def test_vlan_endpoint_creates_a_device_when_the_host_has_none(self):
         other = {'ifname': 'vlan30', 'link': 'vmbr0', 'ifalias': None,
                  'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 30}}}
-        from dctlib import endpoint_network
         with patch.object(worker, 'capture', return_value=json.dumps([other])), patch.object(worker, 'run') as run:
             parent = endpoint_network.ensure_link(self.vlan_endpoint())
         calls = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(parent, INFO['interface'][:11] + 'v0')
         self.assertIn(['ip', 'link', 'add', 'link', 'vmbr0', 'name', parent, 'type', 'vlan', 'id', '20'], calls)
+
     def test_dhcp_hook_only_configures_managed_address_and_records_lease(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(worker, 'ROOT', Path(folder)), \
              patch.object(worker, 'summaries', return_value=[INFO]), patch.object(worker, 'current_node', return_value='pve'), \

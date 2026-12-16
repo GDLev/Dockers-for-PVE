@@ -78,6 +78,8 @@ Save the deployment as `deployment.json`:
 
 Replace the bridge and address with an available address on your network.
 
+On a VLAN-aware bridge, set `"tag": 20` to publish on VLAN 20. Tags range from 1 to 4094. Omit `tag` or use 0 for untagged traffic. For tagged static IPv4, add an optional gateway on the same subnet, for example `"gw": "192.0.2.1"`. Without it, the endpoint gets no VLAN default route. DHCP supplies its own gateway. If you send `interfaces`, put these settings on the interface instead.
+
 ```bash
 curl --fail --silent --show-error \
   -H "Authorization: PVEAPIToken=$PVE_TOKEN" \
