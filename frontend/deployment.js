@@ -3,6 +3,10 @@ const deployment = values => {
         bridge: values.bridge, address: values.address || '', ipv4mode: values.ipv4mode,
         hwaddr: values.hwaddr || '', mtu: values.mtu || '', firewall: Number(values.firewall) === 1 ? 1 : 0 };
     if (values.vmid) { common.vmid = Number(values.vmid); }
+    if (!values.interfaces && Number(values.tag) > 0) {
+        common.tag = Number(values.tag);
+        if (values.ipv4mode === 'static' && values.gw) { common.gw = values.gw; }
+    }
     if (values.interfaces) { common.interfaces = values.interfaces; }
     if (values.data_disk) { common.data_disk = values.data_disk; }
     return Object.assign(common, values.mode === 'compose' ? { compose: values.compose } :
@@ -23,13 +27,22 @@ function updateNetwork(group) {
     const wizard = group.up('window');
     if (!wizard) { return; }
     const address = wizard.down('[name=address]');
-    if (address) { address.setDisabled(group.getValue().ipv4mode !== 'static'); }
+    const mode = wizard.down('#ipv4mode').getValue().ipv4mode;
+    if (address) { address.setDisabled(mode !== 'static'); }
+    const tagged = Number(wizard.down('[name=tag]').getValue()) > 0;
+    const gateway = wizard.down('[name=gw]');
+    const showGateway = tagged && mode === 'static';
+    gateway.setHidden(!showGateway);
+    gateway.setDisabled(!showGateway);
+    wizard.down('#inheritedGateway').setHidden(tagged);
 }
 Ext.define('PVE.betterdocker.CreateWizard', {
     extend: 'PVE.window.Wizard', subject: 'Docker', title: translate('Create DCT'), width: 720, height: 540, resizable: false, constrain: true,
     initComponent: function () {
         const me = this;
         const defaults = me.deployment || {};
+        const primary = defaults.interfaces?.net0 || defaults;
+        const ipv4mode = primary.ipv4mode || (defaults.address ? 'static' : 'dhcp');
         if (typeof window.innerHeight === 'number') { if (typeof me.height === 'number') { me.height = Math.min(me.height, window.innerHeight - 40); } me.width = Math.min(me.width, window.innerWidth - 40); }
         if (me.projectId) { me.title = 'Edit Docker deployment'; }
         const resourcePanels = me.projectId ? [] : creationResourcePanels(me);
@@ -79,24 +92,29 @@ Ext.define('PVE.betterdocker.CreateWizard', {
             column1: [
                 field('bridge', 'Bridge', defaults.bridge || 'vmbr0', { xtype: 'pveBetterDockerBridgeSelector',
                     nodename: me.nodename || Proxmox.NodeName, bridgeType: 'any_bridge', allowBlank: false, readOnly: Boolean(me.projectId) }),
+                field('tag', 'VLAN Tag', primary.tag || '', { xtype: 'numberfield', minValue: 1, maxValue: 4094, allowDecimals: false,
+                    emptyText: translate('No VLAN'), readOnly: Boolean(me.projectId), disabled: Boolean(me.projectId),
+                    listeners: { change: updateNetwork } }),
                 { xtype: 'proxmoxcheckbox', name: 'firewall', fieldLabel: gettext('Firewall'),
                     checked: Boolean(defaults.firewall), uncheckedValue: 0, readOnly: Boolean(me.projectId) },
                 field('hwaddr', 'MAC address', defaults.hwaddr || '', { readOnly: Boolean(me.projectId),
                     emptyText: 'auto', vtype: 'MacAddress' }),
             ],
             column2: [
-                { xtype: 'radiogroup', fieldLabel: translate('IPv4'), columns: 3,
+                { xtype: 'radiogroup', itemId: 'ipv4mode', fieldLabel: translate('IPv4'), columns: 3,
                     items: [
                         { xtype: 'radiofield', name: 'ipv4mode', inputValue: 'static', boxLabel: translate('Static'),
-                            checked: (defaults.ipv4mode || (defaults.address ? 'static' : 'dhcp')) === 'static', readOnly: Boolean(me.projectId) },
+                            checked: ipv4mode === 'static', readOnly: Boolean(me.projectId) },
                         { xtype: 'radiofield', name: 'ipv4mode', inputValue: 'dhcp', boxLabel: translate('DHCP'),
-                            checked: (defaults.ipv4mode || (defaults.address ? 'static' : 'dhcp')) === 'dhcp', readOnly: Boolean(me.projectId) },
-                        { xtype: 'radiofield', name: 'ipv4mode', inputValue: 'none', boxLabel: translate('None'), checked: defaults.ipv4mode === 'none', readOnly: Boolean(me.projectId) },
+                            checked: ipv4mode === 'dhcp', readOnly: Boolean(me.projectId) },
+                        { xtype: 'radiofield', name: 'ipv4mode', inputValue: 'none', boxLabel: translate('None'), checked: ipv4mode === 'none', readOnly: Boolean(me.projectId) },
                     ], listeners: { change: updateNetwork, afterrender: updateNetwork } },
-                field('address', 'IPv4/CIDR', defaults.cidr || defaults.address || '', { allowBlank: false, vtype: 'IPCIDRAddress',
-                    disabled: (defaults.ipv4mode || (defaults.address ? 'static' : 'dhcp')) !== 'static',
+                field('address', 'IPv4/CIDR', primary.cidr || defaults.address || '', { allowBlank: false, vtype: 'IPCIDRAddress',
+                    disabled: ipv4mode !== 'static',
                     readOnly: Boolean(me.projectId), emptyText: '192.0.2.50/24' }),
-                { xtype: 'displayfield', fieldLabel: translate('Gateway (IPv4)'), value: translate('Inherited from host routing') },
+                { xtype: 'displayfield', itemId: 'inheritedGateway', fieldLabel: translate('Gateway (IPv4)'), value: translate('Inherited from host routing') },
+                field('gw', 'Gateway (IPv4)', primary.gw || '', { vtype: 'IPAddress', hidden: true, disabled: true,
+                    readOnly: Boolean(me.projectId), emptyText: translate('Use host routes') }),
             ],
             advancedColumn1: [field('mtu', 'MTU', defaults.mtu || '', { xtype: 'numberfield', readOnly: Boolean(me.projectId),
                 minValue: 576, maxValue: 9216, allowDecimals: false, emptyText: translate('Same as bridge') })],
@@ -111,14 +129,17 @@ Ext.define('PVE.betterdocker.CreateWizard', {
             }],
             listeners: { show: function () {
                 const values = this.up('window').getValues();
+                const tag = this.up('window').down('[name=tag]').getValue();
                 const data = [
                     ['Node', values.nodename], ['DCT ID', values.vmid], ['Project name', values.name],
                     ['Deploy from', values.mode === 'compose' ? 'Docker Compose' : 'Docker image'],
-                    ['Bridge', values.bridge], ['IPv4', values.ipv4mode === 'dhcp' ? 'DHCP' : values.address],
+                    ['Bridge', values.bridge], ['VLAN Tag', tag || translate('No VLAN')],
+                    ['IPv4', values.ipv4mode === 'dhcp' ? 'DHCP' : values.address || translate('None')],
                     ['MAC address', values.hwaddr || 'Auto-generated'],
                     ['MTU', values.mtu || translate('Same as bridge')],
                     ['Firewall', Proxmox.Utils.format_boolean(Number(values.firewall) === 1)],
                 ];
+                if (tag && values.ipv4mode === 'static') { data.push(['Gateway (IPv4)', values.gw || translate('Use host routes')]); }
                 if (values.pool) { data.push(['Resource Pool', values.pool]); }
                 if (!me.projectId) { data.push(...creationResourceReview(me)); }
                 if (values.mode === 'image') { data.push(['Image', values.image], ['Published ports', values.ports || translate('None')]); }
