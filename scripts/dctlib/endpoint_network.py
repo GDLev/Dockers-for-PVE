@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from . import endpoints as model
 
@@ -84,8 +85,15 @@ def ensure_link(info):
             if owner.startswith('betterdocker:'):
                 legacy = info['interface'][:11] + 'v' + info['net'][3:]
                 if (parent, owner) not in ((name, alias), (legacy, info['owner'])):
+                    match = re.fullmatch(r'betterdocker:([0-9a-f]{32}):net(?:[0-9]|1[0-5])', owner)
+                    if match and owner != info['owner']:
+                        identifier = match[1]
+                        vmid = next((guest['vmid'] for guest in w.summaries() if guest.get('id') == identifier and guest.get('vmid')), identifier)
+                        raise ValueError(f'VLAN device {parent} belongs to DCT {vmid}. Stop that DCT and reapply its network settings via the network API to enable VLAN sharing.')
                     raise ValueError('VLAN device belongs to another endpoint')
                 w.run(['ip', 'link', 'set', 'dev', parent, 'up'])
+            elif 'UP' not in vlan.get('flags', []):
+                raise ValueError(f'Host VLAN device {parent} is down. Bring it up on the host before retrying.')
         else:
             parent = name
             w.run(['ip', 'link', 'add', 'link', info['bridge'], 'name', parent, 'type', 'vlan', 'id', str(info['tag'])])
@@ -321,7 +329,6 @@ def apply(identifier, node, info, values):
 
 
 def re_dhcp_file(name):
-    import re
     return bool(re.fullmatch(r'(dhcp-address-net\d+\.json|dhclient-net\d+(?:-v6)?\.(conf|leases)|\.ipv6-net\d+\.json)', name))
 
 

@@ -96,7 +96,7 @@ class NetworkTests(unittest.TestCase):
         return dict(INFO, net='net0', owner='betterdocker:' + IDENTIFIER + ':net0', tag=20)
 
     def test_vlan_endpoint_reuses_the_hosts_device_for_the_same_bridge_and_id(self):
-        host = {'ifname': 'vlan20', 'link': 'vmbr0', 'ifalias': None,
+        host = {'ifname': 'vlan20', 'link': 'vmbr0', 'ifalias': None, 'flags': ['UP'],
                 'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 20}}}
         with patch.object(worker, 'capture', return_value=json.dumps([host])), patch.object(worker, 'run') as run:
             parent = endpoint_network.ensure_link(self.vlan_endpoint())
@@ -104,6 +104,24 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(parent, 'vlan20')
         self.assertEqual([args for args in calls if 'vlan20' in args], [
             ['ip', 'link', 'add', 'link', 'vlan20', 'name', INFO['interface'], 'address', INFO['hwaddr'], 'type', 'macvlan', 'mode', 'bridge']])
+
+    def test_down_host_vlan_is_not_modified_or_used(self):
+        host = {'ifname': 'vlan20', 'link': 'vmbr0', 'ifalias': 'admin', 'flags': ['BROADCAST', 'MULTICAST'],
+                'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 20}}}
+        with patch.object(worker, 'capture', return_value=json.dumps([host])), patch.object(worker, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'vlan20 is down'):
+                endpoint_network.ensure_link(self.vlan_endpoint())
+            run.assert_not_called()
+
+    def test_legacy_vlan_conflict_identifies_the_owner_and_recovery(self):
+        guest = {'id': 'b' * 32, 'vmid': 102}
+        vlan = {'ifname': 'bdbbbbbbbbbv0', 'link': 'vmbr0', 'ifalias': 'betterdocker:' + guest['id'] + ':net0',
+                'linkinfo': {'info_kind': 'vlan', 'info_data': {'protocol': '802.1Q', 'id': 20}}}
+        with patch.object(worker, 'capture', return_value=json.dumps([vlan])), patch.object(worker, 'run') as run, \
+             patch.object(worker, 'summaries', return_value=[guest]):
+            with self.assertRaisesRegex(ValueError, 'DCT 102.*reapply'):
+                endpoint_network.ensure_link(self.vlan_endpoint())
+            run.assert_not_called()
 
     def test_vlan_parent_survives_until_the_last_endpoint_is_removed(self):
         first, second = [dict(id=key * 32, interfaces={'net0': dict(bridge='vmbr0', tag=20, ipv4mode='none')})

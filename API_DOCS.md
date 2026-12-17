@@ -80,7 +80,9 @@ Replace the bridge and address with an available address on your network.
 
 On a VLAN-aware bridge, set `"tag": 20` to publish on VLAN 20. Tags range from 1 to 4094. Omit `tag` or use 0 for untagged traffic. For tagged static IPv4, add an optional gateway on the same subnet, for example `"gw": "192.0.2.1"`. Without a gateway, including with DHCP, replies rely on host routes. If you send `interfaces`, put these settings on the interface instead.
 
-DCTs can share a host VLAN device or a managed VLAN created by this version. Older per-endpoint VLAN devices remain private until the original endpoint releases them.
+DCTs can share a host VLAN device or a managed VLAN created by this version. If a host VLAN device is down, bring it up on the host before retrying. The extension never changes its state.
+
+Older releases created a private VLAN device for each endpoint. To share it, stop the DCT named in the error and check `GET G/network` for pending changes. Resolve any pending changes first. Use `PUT G/network` on that DCT with the affected interface and its current bridge (for example, `net=net0` and `bridge=vmbr0`) and the latest `digest` from `GET G/management`. Unlike the GUI, the API can reapply unchanged settings. Once the task replaces the private device with a shared one, restart the original DCT and retry the deployment.
 
 ```bash
 curl --fail --silent --show-error \
