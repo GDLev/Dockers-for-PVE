@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.20.4 (prerelease)
+
+- Set a VLAN tag in the DCT creation wizard, with an optional IPv4 gateway for tagged static addresses. Without a gateway, including with DHCP, replies use host routes. The API accepts `tag` and `gw` in a deployment; see `API_DOCS.md`.
+- DCTs on the same bridge and VLAN tag share one managed 802.1Q device, which is removed with the last DCT that uses it. Previously, a second DCT on the same tag failed because the VLAN device already existed.
+- Removing a DCT no longer deletes another DCT's routing rules that share the same priority.
+- A host VLAN device that is down stops the deployment with an error naming the device. Dockers for PVE never changes its state.
+- A private VLAN device created by an earlier release is reported with the DCT that holds it. Reapplying that DCT's network settings releases the device for sharing.
+- Deployment edits keep the VLAN tag and gateway.
+
 ## 0.20.3 (prerelease)
 
 - Support Proxmox VE 9.3 with pve-manager 9.3.1 or newer, alongside PVE 9.2 with pve-manager 9.2.21 or newer.
