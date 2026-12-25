@@ -57,8 +57,11 @@ import tempfile
 OPTION = 'ip-forward-no-drop'
 unit = subprocess.run(['systemctl', 'show', '-p', 'ExecStart', '--value', 'docker.service'], capture_output=True, text=True)
 start = unit.stdout if unit.returncode == 0 else ''
-if '--' + OPTION in start:
+flag = re.search(r'--' + OPTION + r'(?:=([^\s;]+))?(?=[\s;]|$)', start)
+if flag:
     # dockerd refuses to start when a flag is repeated in its configuration file.
+    if (flag[1] or 'true').lower() not in ('1', 't', 'true'):
+        print('WARNING: docker.service disables ' + OPTION + '. Docker can block the network of all VMs and CTs.', file=sys.stderr)
     sys.exit(0)
 custom = re.search(r'--config-file[= ]([^\s;]+)', start)
 path = Path(os.path.realpath(custom[1] if custom else sys.argv[1]))
@@ -98,8 +101,11 @@ PY
 
 # An already blocked chain may be the administrator's choice, so only report it.
 report_forwarding_policy() {
+    local rules
     command -v iptables >/dev/null || return 0
-    if iptables -w 5 -S FORWARD 2>/dev/null | grep -Fxq -- '-P FORWARD DROP'; then
+    # Read everything first: with pipefail, grep -q can fail the pipeline on a long chain.
+    rules=$(iptables -w 5 -S FORWARD 2>/dev/null) || return 0
+    if [[ $'\n'$rules$'\n' == *$'\n-P FORWARD DROP\n'* ]]; then
         echo 'WARNING: The iptables FORWARD policy is DROP, which can block the network of all VMs and CTs. If Docker set it, run: iptables -P FORWARD ACCEPT' >&2
     fi
 }
@@ -146,7 +152,11 @@ if [[ "$MODE" == rootless ]]; then
             echo 'Existing Docker distribution lacks rootless support. Install compatible rootless binaries explicitly.' >&2
             exit 1
         fi
-        command -v docker >/dev/null || keep_forwarding_policy
+        # The packages can start the rootful engine, so configure it first.
+        if command -v docker >/dev/null; then
+            python3 "$(dirname -- "${BASH_SOURCE[0]}")/dctlib/requirements.py" binaries
+        fi
+        keep_forwarding_policy
         install_rootless_packages
     fi
     require_compose
@@ -167,10 +177,10 @@ if command -v docker >/dev/null && docker info >/dev/null 2>&1 && docker compose
 fi
 setup_repository
 if command -v docker >/dev/null; then
-    # Do not replace an existing engine with a different package distribution.
-    apt-get install -y docker-compose-plugin
     python3 "$(dirname -- "${BASH_SOURCE[0]}")/dctlib/requirements.py" binaries
     keep_forwarding_policy
+    # Do not replace an existing engine with a different package distribution.
+    apt-get install -y docker-compose-plugin
 else
     # Installing docker-ce starts the engine.
     keep_forwarding_policy

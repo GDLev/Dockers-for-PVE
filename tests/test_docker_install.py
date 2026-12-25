@@ -120,7 +120,9 @@ class ForwardingPolicy(unittest.TestCase):
             stub('systemctl', seen + 'case $1 in show) echo "$BD_TEST_START";; is-active) exit 3;; is-enabled) echo disabled; exit 1;; '
                  'enable) echo "start $seen" >> "$BD_TEST_CALLS";; esac\n')
             stub('dpkg-query', 'exit 0\n')
-            stub('iptables', 'echo "iptables $*" >> "$BD_TEST_CALLS"\necho "-P FORWARD $BD_TEST_POLICY"\n')
+            stub('iptables', 'echo "iptables $*" >> "$BD_TEST_CALLS"\necho "-P FORWARD $BD_TEST_POLICY"\n'
+                 '# A chain longer than a pipe buffer must not hide the policy.\n'
+                 'for ((i = 0; i < 3000; i++)); do echo "-A FORWARD -i vmbr$i -o vmbr$i -j ACCEPT"; done\n')
             for name in ('bash', 'dirname', 'grep', 'head', 'sort', 'mv', 'touch'):
                 (bin_dir / name).symlink_to(shutil.which(name))
             (bin_dir / 'python3').symlink_to(sys.executable)
@@ -156,7 +158,7 @@ class ForwardingPolicy(unittest.TestCase):
     def test_existing_engine_without_compose_is_configured_before_start(self):
         result, files, calls = self.run_installer('rootful', compose=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls[:3], ['repository', 'apt missing', 'start configured'])
+        self.assertEqual(calls[:3], ['repository', 'apt configured', 'start configured'])
 
     def test_unsupported_engine_is_not_configured(self):
         # Docker 27 refuses to start with an unknown configuration option.
@@ -166,14 +168,15 @@ class ForwardingPolicy(unittest.TestCase):
                     result, files, calls = self.run_installer(mode, engine='27.5.1', compose=compose)
                     self.assertEqual(result.returncode, 1)
                     self.assertNotIn(self.CONFIG, files)
-                    self.assertNotIn('start missing', calls)
+                    self.assertEqual([i for i in calls if i != 'repository'], [])
 
-    def test_failed_package_installation_leaves_an_existing_engine_unchanged(self):
+    def test_existing_engine_is_configured_before_packages_can_restart_it(self):
         for mode in ('rootful', 'rootless'):
             with self.subTest(mode=mode):
-                result, files, _ = self.run_installer(mode, compose=False, apt=7)
+                result, files, calls = self.run_installer(mode, compose=False, apt=7)
                 self.assertEqual(result.returncode, 7, result.stderr)
-                self.assertNotIn(self.CONFIG, files)
+                self.assertEqual(calls, ['repository', 'apt configured'])
+                self.assertEqual(json.loads(files[self.CONFIG][0]), {'ip-forward-no-drop': True})
 
     def test_explicit_setting_is_kept(self):
         for value, warning in (('true', False), ('false', True)):
@@ -194,9 +197,13 @@ class ForwardingPolicy(unittest.TestCase):
 
     def test_command_line_flag_is_not_repeated(self):
         # dockerd exits when an option is set both as a flag and in the file.
-        result, files, _ = self.run_installer('rootful', start='{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --ip-forward-no-drop ; }')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn(self.CONFIG, files)
+        for value, warning in (('', False), ('=true', False), ('=false', True)):
+            with self.subTest(value=value):
+                result, files, _ = self.run_installer('rootful',
+                    start='{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --ip-forward-no-drop' + value + ' ; }')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn(self.CONFIG, files)
+                self.assertEqual('disables ip-forward-no-drop' in result.stderr, warning)
 
     def test_custom_configuration_path_is_used(self):
         for separator in (' ', '='):
