@@ -79,7 +79,7 @@ class ComposeCompatibility(unittest.TestCase):
 class ForwardingPolicy(unittest.TestCase):
     """Docker must not block bridged VM and CT traffic after a reboot."""
 
-    def run_installer(self, mode, *, config=None, start='', engine='29.9.1', installed=True, compose=True, policy='ACCEPT', apt=0):
+    def run_installer(self, mode, *, config=None, start='', engine='29.9.1', installed=True, compose=True, policy='ACCEPT', apt=0, units='disabled', helper=0):
         """Run the complete script with stubs and return its result, the configuration, and the host calls."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -117,9 +117,10 @@ class ForwardingPolicy(unittest.TestCase):
             seen = 'if [[ -e "$BETTERDOCKER_DOCKER_CONFIG" ]]; then seen=configured; else seen=missing; fi\n'
             stub('apt-get', seen + 'echo "apt $seen" >> "$BD_TEST_CALLS"\n(( BD_TEST_APT )) && exit "$BD_TEST_APT"\n'
                  'for i in "$BD_TEST_PENDING"/*; do [[ -e $i ]] && mv "$i" "$BD_TEST_BIN/"; done\ntouch "$BD_TEST_COMPOSE"\n')
-            stub('systemctl', seen + 'case $1 in show) echo "$BD_TEST_START";; is-active) exit 3;; is-enabled) echo disabled; exit 1;; '
+            stub('systemctl', seen + 'case $1 in show) echo "$BD_TEST_START";; is-active) exit 3;; is-enabled) echo "$BD_TEST_UNITS"; [[ $BD_TEST_UNITS == enabled ]];; '
                  'enable) echo "start $seen" >> "$BD_TEST_CALLS";; esac\n')
             stub('dpkg-query', 'exit 0\n')
+            stub('deb-systemd-helper', 'echo "helper $DPKG_MAINTSCRIPT_PACKAGE $*" >> "$BD_TEST_CALLS"\nexit "$BD_TEST_HELPER"\n')
             stub('iptables', 'echo "iptables $*" >> "$BD_TEST_CALLS"\necho "-P FORWARD $BD_TEST_POLICY"\n'
                  '# A chain longer than a pipe buffer must not hide the policy.\n'
                  'for ((i = 0; i < 3000; i++)); do echo "-A FORWARD -i vmbr$i -o vmbr$i -j ACCEPT"; done\n')
@@ -129,12 +130,32 @@ class ForwardingPolicy(unittest.TestCase):
             result = subprocess.run([shutil.which('bash'), str(script), mode], capture_output=True, text=True, env=dict(
                 PATH=str(bin_dir), BETTERDOCKER_DOCKER_CONFIG=str(path), BD_TEST_CALLS=str(calls), BD_TEST_BIN=str(bin_dir),
                 BD_TEST_PENDING=str(pending), BD_TEST_COMPOSE=str(root / 'compose'), BD_TEST_START=start.replace('ROOT', str(root)),
-                BD_TEST_POLICY=policy, BD_TEST_APT=str(apt)))
+                BD_TEST_POLICY=policy, BD_TEST_APT=str(apt), BD_TEST_UNITS=units, BD_TEST_HELPER=str(helper)))
             files = {str(i.relative_to(root)): (i.read_text(), i.stat().st_mode & 0o777) for i in root.rglob('*.json')}
             self.assertEqual([i.name for i in root.rglob('.daemon.json.*')], [])
             return result, files, calls.read_text().splitlines()
 
     CONFIG = 'etc/docker/daemon.json'
+    RECORDED = ['helper docker-ce update-state docker.service', 'helper docker-ce update-state docker.socket']
+
+    def test_disabled_rootful_engine_stays_disabled_after_upgrades(self):
+        for installed in (True, False):
+            with self.subTest(installed=installed):
+                result, _, calls = self.run_installer('rootless', installed=installed)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls[-2:], self.RECORDED)
+                self.assertNotIn('rootful Docker engine is enabled', result.stdout)
+
+    def test_enabled_rootful_engine_is_reported_but_not_changed(self):
+        result, _, calls = self.run_installer('rootless', units='enabled')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('rootful Docker engine is enabled', result.stdout)
+        self.assertEqual(calls, ['iptables -w 5 -S FORWARD'])
+
+    def test_unrecorded_state_does_not_stop_the_installation(self):
+        result, _, _ = self.run_installer('rootless', helper=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Cannot record that docker.service is disabled', result.stderr)
 
     def test_fresh_installation_is_configured_before_packages(self):
         for mode in ('rootful', 'rootless'):
@@ -153,7 +174,7 @@ class ForwardingPolicy(unittest.TestCase):
                 self.assertEqual(json.loads(files[self.CONFIG][0]),
                                  {'data-root': '/tank/docker', 'dns': ['9.9.9.9'], 'ip-forward-no-drop': True})
                 self.assertEqual(files[self.CONFIG][1], 0o600)
-                self.assertEqual(calls, ['iptables -w 5 -S FORWARD'])
+                self.assertEqual(calls, ['iptables -w 5 -S FORWARD'] + (self.RECORDED if mode == 'rootless' else []))
 
     def test_existing_engine_without_compose_is_configured_before_start(self):
         result, files, calls = self.run_installer('rootful', compose=False)

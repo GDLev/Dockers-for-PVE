@@ -110,6 +110,25 @@ report_forwarding_policy() {
     fi
 }
 
+# The docker-ce package cannot record the state of masked units during a new
+# rootless installation, so its first upgrade would enable the rootful engine.
+# Record units that are disabled now, as the package does on later upgrades.
+keep_rootful_engine_disabled() {
+    local unit enabled=0
+    for unit in docker.service docker.socket; do
+        case $(systemctl is-enabled "$unit" 2>/dev/null || true) in
+            disabled)
+                DPKG_MAINTSCRIPT_PACKAGE=docker-ce deb-systemd-helper update-state "$unit" ||
+                    echo "WARNING: Cannot record that $unit is disabled. A Docker upgrade can enable it." >&2 ;;
+            enabled) enabled=1 ;;
+        esac
+    done
+    # Other workloads may use an enabled engine, so leave it to the administrator.
+    if (( enabled )); then
+        echo 'The rootful Docker engine is enabled. Rootless mode does not use it. If nothing else does, run: systemctl disable --now docker.service docker.socket'
+    fi
+}
+
 install_rootless_packages() (
     masked=()
     installing=0
@@ -163,6 +182,7 @@ if [[ "$MODE" == rootless ]]; then
     python3 "$(dirname -- "${BASH_SOURCE[0]}")/dctlib/requirements.py" binaries
     keep_forwarding_policy
     report_forwarding_policy
+    keep_rootful_engine_disabled
     echo 'Using rootless Docker binaries; the installer configures the dedicated user service.'
     exit 0
 fi
