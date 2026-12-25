@@ -2,6 +2,7 @@
 import os
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import sys
@@ -26,9 +27,11 @@ class ComposeCompatibility(unittest.TestCase):
                 helper.write_text('#!/bin/sh\necho UNEXPECTED_HOST_CHANGE >&2\nexit 99\n')
                 helper.chmod(0o755)
             result = subprocess.run(['bash', str(ROOT / 'scripts/docker-install.sh'), mode],
-                env=dict(os.environ, PATH=folder + os.pathsep + os.environ['PATH'], BD_TEST_VERSION=version),
+                env=dict(os.environ, PATH=folder + os.pathsep + os.environ['PATH'], BD_TEST_VERSION=version,
+                         BETTERDOCKER_DOCKER_CONFIG=str(directory / 'daemon.json')),
                 text=True, capture_output=True)
             self.assertNotIn('UNEXPECTED_HOST_CHANGE', result.stderr)
+            self.assertEqual((directory / 'daemon.json').exists(), result.returncode == 0)
             return result
 
     def test_old_or_unknown_parser_is_rejected_before_host_changes(self):
@@ -71,6 +74,146 @@ class ComposeCompatibility(unittest.TestCase):
                     self.assertEqual(result.returncode, 1)
                     self.assertIn('inside dpkg', result.stderr)
                     self.assertNotIn('UNEXPECTED_HOST_CHANGE', result.stderr)
+
+
+class ForwardingPolicy(unittest.TestCase):
+    """Docker must not block bridged VM and CT traffic after a reboot."""
+
+    def run_installer(self, mode, *, config=None, start='', engine='29.9.1', installed=True, compose=True, policy='ACCEPT', apt=0):
+        """Run the complete script with stubs and return its result, the configuration, and the host calls."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            bin_dir = root / 'bin'; bin_dir.mkdir()
+            source = (ROOT / 'scripts/docker-install.sh').read_text()
+            # Repository setup changes real system paths, so only its call is recorded.
+            head, rest = source.split('setup_repository() {', 1)
+            script = root / 'docker-install.sh'
+            script.write_text(head + 'setup_repository() { echo repository >> "$BD_TEST_CALLS"; }\n' + rest.split('\n}\n', 1)[1])
+            (root / 'dctlib').mkdir()
+            (root / 'dctlib/requirements.py').write_text((ROOT / 'scripts/dctlib/requirements.py').read_text())
+            path, calls = root / 'etc/docker/daemon.json', root / 'calls'
+            calls.touch()
+            if config is not None:
+                path.parent.mkdir(parents=True); path.write_text(config); path.chmod(0o600)
+
+            def stub(name, text):
+                helper = bin_dir / name
+                helper.write_text('#!/bin/bash\n' + text); helper.chmod(0o755)
+
+            engine_stubs = {
+                'docker': 'case "$1 $2 $3" in "compose version --short") [[ -e "$BD_TEST_COMPOSE" ]] && echo 5.6.0;; '
+                          '"compose version ") [[ -e "$BD_TEST_COMPOSE" ]];; esac\n',
+                'dockerd': 'echo "Docker version ' + engine + ', build fixture"\n',
+                'containerd': 'echo "containerd containerd.io v2.4.2 fixture"\n',
+                'dockerd-rootless.sh': 'exit 0\n'}
+            pending = root / 'pending'; pending.mkdir()
+            for name, text in engine_stubs.items():
+                stub(name, text)
+                if not installed:
+                    (bin_dir / name).rename(pending / name)
+            if installed and compose:
+                (root / 'compose').touch()
+            # The configuration present now is what a daemon started by this call would read.
+            seen = 'if [[ -e "$BETTERDOCKER_DOCKER_CONFIG" ]]; then seen=configured; else seen=missing; fi\n'
+            stub('apt-get', seen + 'echo "apt $seen" >> "$BD_TEST_CALLS"\n(( BD_TEST_APT )) && exit "$BD_TEST_APT"\n'
+                 'for i in "$BD_TEST_PENDING"/*; do [[ -e $i ]] && mv "$i" "$BD_TEST_BIN/"; done\ntouch "$BD_TEST_COMPOSE"\n')
+            stub('systemctl', seen + 'case $1 in show) echo "$BD_TEST_START";; is-active) exit 3;; is-enabled) echo disabled; exit 1;; '
+                 'enable) echo "start $seen" >> "$BD_TEST_CALLS";; esac\n')
+            stub('dpkg-query', 'exit 0\n')
+            stub('iptables', 'echo "iptables $*" >> "$BD_TEST_CALLS"\necho "-P FORWARD $BD_TEST_POLICY"\n')
+            for name in ('bash', 'dirname', 'grep', 'head', 'sort', 'mv', 'touch'):
+                (bin_dir / name).symlink_to(shutil.which(name))
+            (bin_dir / 'python3').symlink_to(sys.executable)
+            result = subprocess.run([shutil.which('bash'), str(script), mode], capture_output=True, text=True, env=dict(
+                PATH=str(bin_dir), BETTERDOCKER_DOCKER_CONFIG=str(path), BD_TEST_CALLS=str(calls), BD_TEST_BIN=str(bin_dir),
+                BD_TEST_PENDING=str(pending), BD_TEST_COMPOSE=str(root / 'compose'), BD_TEST_START=start.replace('ROOT', str(root)),
+                BD_TEST_POLICY=policy, BD_TEST_APT=str(apt)))
+            files = {str(i.relative_to(root)): (i.read_text(), i.stat().st_mode & 0o777) for i in root.rglob('*.json')}
+            self.assertEqual([i.name for i in root.rglob('.daemon.json.*')], [])
+            return result, files, calls.read_text().splitlines()
+
+    CONFIG = 'etc/docker/daemon.json'
+
+    def test_fresh_installation_is_configured_before_packages(self):
+        for mode in ('rootful', 'rootless'):
+            with self.subTest(mode=mode):
+                result, files, calls = self.run_installer(mode, installed=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls[:2], ['repository', 'apt configured'])
+                self.assertEqual(json.loads(files[self.CONFIG][0]), {'ip-forward-no-drop': True})
+                self.assertEqual(files[self.CONFIG][1], 0o644)
+
+    def test_existing_engine_is_configured_without_losing_settings(self):
+        for mode in ('rootful', 'rootless'):
+            with self.subTest(mode=mode):
+                result, files, calls = self.run_installer(mode, config='{"data-root": "/tank/docker", "dns": ["9.9.9.9"]}')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(files[self.CONFIG][0]),
+                                 {'data-root': '/tank/docker', 'dns': ['9.9.9.9'], 'ip-forward-no-drop': True})
+                self.assertEqual(files[self.CONFIG][1], 0o600)
+                self.assertEqual(calls, ['iptables -w 5 -S FORWARD'])
+
+    def test_existing_engine_without_compose_is_configured_before_start(self):
+        result, files, calls = self.run_installer('rootful', compose=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[:3], ['repository', 'apt missing', 'start configured'])
+
+    def test_unsupported_engine_is_not_configured(self):
+        # Docker 27 refuses to start with an unknown configuration option.
+        for mode in ('rootful', 'rootless'):
+            for compose in (True, False):
+                with self.subTest(mode=mode, compose=compose):
+                    result, files, calls = self.run_installer(mode, engine='27.5.1', compose=compose)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertNotIn(self.CONFIG, files)
+                    self.assertNotIn('start missing', calls)
+
+    def test_failed_package_installation_leaves_an_existing_engine_unchanged(self):
+        for mode in ('rootful', 'rootless'):
+            with self.subTest(mode=mode):
+                result, files, _ = self.run_installer(mode, compose=False, apt=7)
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertNotIn(self.CONFIG, files)
+
+    def test_explicit_setting_is_kept(self):
+        for value, warning in (('true', False), ('false', True)):
+            with self.subTest(value=value):
+                original = '{"ip-forward-no-drop":' + value + '}'
+                result, files, _ = self.run_installer('rootless', config=original)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(files[self.CONFIG][0], original)
+                self.assertEqual('disables ip-forward-no-drop' in result.stderr, warning)
+
+    def test_invalid_configuration_is_reported_and_kept(self):
+        for original in ('{broken', '[]'):
+            with self.subTest(original=original):
+                result, files, _ = self.run_installer('rootless', config=original)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('is not valid', result.stderr)
+                self.assertEqual(files[self.CONFIG][0], original)
+
+    def test_command_line_flag_is_not_repeated(self):
+        # dockerd exits when an option is set both as a flag and in the file.
+        result, files, _ = self.run_installer('rootful', start='{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --ip-forward-no-drop ; }')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(self.CONFIG, files)
+
+    def test_custom_configuration_path_is_used(self):
+        for separator in (' ', '='):
+            with self.subTest(separator=separator):
+                result, files, _ = self.run_installer('rootful',
+                    start='{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --config-file' + separator + 'ROOT/custom.json ; }')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(files['custom.json'][0]), {'ip-forward-no-drop': True})
+                self.assertNotIn(self.CONFIG, files)
+
+    def test_blocked_policy_is_reported_but_never_changed(self):
+        for policy in ('ACCEPT', 'DROP'):
+            with self.subTest(policy=policy):
+                result, _, calls = self.run_installer('rootless', policy=policy)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual('FORWARD policy is DROP' in result.stderr, policy == 'DROP')
+                self.assertEqual([i for i in calls if i.startswith('iptables')], ['iptables -w 5 -S FORWARD'])
 
 
 class RootlessPackages(unittest.TestCase):
