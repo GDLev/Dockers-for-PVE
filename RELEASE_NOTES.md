@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Prevent Docker from blocking the network of all VMs and CTs on the node after a reboot. The installer now sets `ip-forward-no-drop` in `/etc/docker/daemon.json` in both runtime modes and for an existing Docker Engine; previously it did so only for a new rootful installation. Rootless nodes were affected after a `docker-ce` upgrade, which can enable the unused rootful engine.
+- A `docker-ce` upgrade no longer enables the unused rootful engine on rootless nodes where it is disabled. If it is already enabled, the installer reports it and leaves it running, because other workloads may use it.
+- Existing nodes: install this version before the next reboot. Repair with an earlier version does not add the setting. Other settings in `daemon.json` and an explicit `ip-forward-no-drop` value are kept. If the network is already blocked, the installer reports it; run `iptables -P FORWARD ACCEPT` to restore it.
+
 ## 0.20.4 (prerelease)
 
 - Set a VLAN tag in the DCT creation wizard, with an optional IPv4 gateway for tagged static addresses. Without a gateway, including with DHCP, replies use host routes. The API accepts `tag` and `gw` in a deployment; see `API_DOCS.md`.
