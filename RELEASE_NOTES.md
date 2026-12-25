@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.20.5 (prerelease)
 
 - Prevent Docker from blocking the network of all VMs and CTs on the node after a reboot. The installer now sets `ip-forward-no-drop` in `/etc/docker/daemon.json` in both runtime modes and for an existing Docker Engine; previously it did so only for a new rootful installation. Rootless nodes were affected after a `docker-ce` upgrade, which can enable the unused rootful engine.
 - A `docker-ce` upgrade no longer enables the unused rootful engine on rootless nodes where it is disabled. If it is already enabled, the installer reports it and leaves it running, because other workloads may use it.
